@@ -1,0 +1,1257 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SleepSense AI — Sleep Stage Classification</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.0/chart.umd.min.js"></script>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@300;400;500;600;700&family=JetBrains+Mono:wght@300;400;500&display=swap');
+
+  :root {
+    --bg-0: #050814;
+    --bg-1: #0a0f22;
+    --bg-2: #0f1633;
+    --bg-3: #141d40;
+    --bg-card: rgba(20,29,64,0.8);
+    --border: rgba(99,125,255,0.18);
+    --border-bright: rgba(99,125,255,0.45);
+    --accent: #637dff;
+    --accent-glow: rgba(99,125,255,0.35);
+    --text-primary: #e8ecff;
+    --text-secondary: #8b9cc8;
+    --text-muted: #4a5578;
+    --wake:  #ef4444;
+    --n1:    #f97316;
+    --n2:    #eab308;
+    --n3:    #3b82f6;
+    --rem:   #a855f7;
+    --green: #22c55e;
+    --red:   #ef4444;
+  }
+
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    font-family: 'Space Grotesk', sans-serif;
+    background: var(--bg-0);
+    color: var(--text-primary);
+    min-height: 100vh;
+    overflow-x: hidden;
+  }
+
+  /* ── Animated background ── */
+  body::before {
+    content: '';
+    position: fixed;
+    inset: 0;
+    background:
+      radial-gradient(ellipse 80% 40% at 20% 10%, rgba(99,125,255,0.08) 0%, transparent 60%),
+      radial-gradient(ellipse 60% 50% at 80% 80%, rgba(168,85,247,0.06) 0%, transparent 50%),
+      radial-gradient(ellipse 40% 30% at 50% 50%, rgba(59,130,246,0.04) 0%, transparent 60%);
+    pointer-events: none;
+    z-index: 0;
+  }
+
+  /* ── Header ── */
+  header {
+    position: sticky; top: 0; z-index: 100;
+    background: rgba(5,8,20,0.92);
+    backdrop-filter: blur(20px);
+    border-bottom: 1px solid var(--border);
+    padding: 0 2rem;
+    display: flex; align-items: center; justify-content: space-between;
+    height: 64px;
+  }
+
+  .logo {
+    display: flex; align-items: center; gap: 10px;
+    font-size: 1.2rem; font-weight: 700; letter-spacing: -0.02em;
+  }
+
+  .logo-icon {
+    width: 34px; height: 34px;
+    background: linear-gradient(135deg, var(--accent), var(--rem));
+    border-radius: 8px;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 16px;
+  }
+
+  .logo span { color: var(--accent); }
+
+  .status-badge {
+    display: flex; align-items: center; gap: 6px;
+    font-size: 0.75rem; font-family: 'JetBrains Mono'; color: var(--text-secondary);
+    background: var(--bg-card); border: 1px solid var(--border);
+    padding: 4px 12px; border-radius: 20px;
+  }
+
+  .status-dot {
+    width: 7px; height: 7px; border-radius: 50%;
+    background: var(--text-muted);
+    transition: background 0.3s;
+  }
+  .status-dot.online { background: var(--green); box-shadow: 0 0 8px var(--green); animation: pulse 2s infinite; }
+  .status-dot.error  { background: var(--red); }
+
+  @keyframes pulse {
+    0%,100% { opacity: 1; } 50% { opacity: 0.5; }
+  }
+
+  /* ── Layout ── */
+  .container {
+    position: relative; z-index: 1;
+    max-width: 1400px; margin: 0 auto;
+    padding: 2rem;
+  }
+
+  /* ── Hero ── */
+  .hero {
+    text-align: center;
+    padding: 3rem 1rem 2rem;
+  }
+
+  .hero-badge {
+    display: inline-flex; align-items: center; gap: 6px;
+    background: rgba(99,125,255,0.1); border: 1px solid var(--border-bright);
+    padding: 5px 14px; border-radius: 20px;
+    font-size: 0.75rem; font-family: 'JetBrains Mono'; color: var(--accent);
+    margin-bottom: 1.2rem; letter-spacing: 0.05em; text-transform: uppercase;
+  }
+
+  .hero h1 {
+    font-size: clamp(2rem, 5vw, 3.2rem);
+    font-weight: 700; letter-spacing: -0.04em;
+    line-height: 1.1;
+    background: linear-gradient(135deg, #e8ecff 30%, var(--accent) 70%, var(--rem) 100%);
+    -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+    margin-bottom: 1rem;
+  }
+
+  .hero p {
+    font-size: 1.05rem; color: var(--text-secondary);
+    max-width: 600px; margin: 0 auto 2rem; line-height: 1.6;
+  }
+
+  /* ── Stage Legend ── */
+  .stage-legend {
+    display: flex; flex-wrap: wrap; justify-content: center; gap: 10px;
+    margin-bottom: 3rem;
+  }
+
+  .stage-pill {
+    display: flex; align-items: center; gap: 6px;
+    background: var(--bg-card); border: 1px solid var(--border);
+    padding: 6px 14px; border-radius: 20px;
+    font-size: 0.8rem; font-weight: 500;
+    transition: border-color 0.2s, transform 0.2s;
+  }
+  .stage-pill:hover { border-color: var(--border-bright); transform: translateY(-1px); }
+
+  .stage-dot {
+    width: 8px; height: 8px; border-radius: 50%;
+  }
+
+  /* ── Tabs ── */
+  .tabs {
+    display: flex; gap: 4px;
+    background: var(--bg-1); border: 1px solid var(--border);
+    border-radius: 12px; padding: 4px;
+    margin-bottom: 2rem; width: fit-content;
+  }
+
+  .tab-btn {
+    padding: 8px 20px; border-radius: 8px; border: none;
+    background: transparent; color: var(--text-secondary);
+    font-family: 'Space Grotesk'; font-size: 0.875rem; font-weight: 500;
+    cursor: pointer; transition: all 0.2s; display: flex; align-items: center; gap: 6px;
+  }
+  .tab-btn.active {
+    background: var(--bg-card); color: var(--text-primary);
+    border: 1px solid var(--border); box-shadow: 0 2px 8px rgba(0,0,0,0.4);
+  }
+
+  /* ── Panel ── */
+  .panel { display: none; }
+  .panel.active { display: block; }
+
+  /* ── Cards ── */
+  .card {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: 16px; padding: 1.5rem;
+    backdrop-filter: blur(10px);
+    position: relative; overflow: hidden;
+  }
+
+  .card::before {
+    content: '';
+    position: absolute; top: 0; left: 0; right: 0; height: 1px;
+    background: linear-gradient(90deg, transparent, var(--border-bright), transparent);
+  }
+
+  .card-title {
+    font-size: 0.85rem; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase;
+    color: var(--text-secondary); margin-bottom: 1rem;
+    display: flex; align-items: center; gap: 6px;
+  }
+
+  /* ── Upload Zone ── */
+  .upload-zone {
+    border: 2px dashed var(--border);
+    border-radius: 16px; padding: 3rem;
+    text-align: center; cursor: pointer;
+    transition: all 0.3s;
+    background: var(--bg-1);
+    position: relative;
+  }
+  .upload-zone:hover, .upload-zone.dragover {
+    border-color: var(--accent);
+    background: rgba(99,125,255,0.05);
+    box-shadow: 0 0 30px rgba(99,125,255,0.1);
+  }
+
+  .upload-icon {
+    font-size: 3rem; margin-bottom: 1rem;
+    opacity: 0.6;
+  }
+
+  .upload-zone h3 { font-size: 1.1rem; margin-bottom: 0.5rem; }
+  .upload-zone p  { color: var(--text-secondary); font-size: 0.875rem; }
+
+  #fileInput { display: none; }
+
+  /* ── Buttons ── */
+  .btn {
+    display: inline-flex; align-items: center; gap: 8px;
+    padding: 10px 22px; border-radius: 10px; border: none;
+    font-family: 'Space Grotesk'; font-size: 0.875rem; font-weight: 600;
+    cursor: pointer; transition: all 0.2s; letter-spacing: 0.01em;
+  }
+
+  .btn-primary {
+    background: linear-gradient(135deg, var(--accent), #8b5cf6);
+    color: white;
+    box-shadow: 0 4px 20px rgba(99,125,255,0.3);
+  }
+  .btn-primary:hover { transform: translateY(-1px); box-shadow: 0 6px 25px rgba(99,125,255,0.45); }
+  .btn-primary:disabled { opacity: 0.5; cursor: not-allowed; transform: none; }
+
+  .btn-ghost {
+    background: var(--bg-card); color: var(--text-secondary);
+    border: 1px solid var(--border);
+  }
+  .btn-ghost:hover { border-color: var(--border-bright); color: var(--text-primary); }
+
+  /* ── Grid layouts ── */
+  .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 1.5rem; }
+  .grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1.5rem; }
+  .grid-4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 1rem; }
+
+  @media (max-width: 900px) {
+    .grid-2, .grid-3, .grid-4 { grid-template-columns: 1fr; }
+  }
+
+  /* ── Metric Cards ── */
+  .metric {
+    text-align: center; padding: 1rem;
+  }
+  .metric-value {
+    font-size: 2rem; font-weight: 700; letter-spacing: -0.03em;
+    font-family: 'JetBrains Mono';
+  }
+  .metric-label {
+    font-size: 0.75rem; color: var(--text-secondary);
+    text-transform: uppercase; letter-spacing: 0.08em; margin-top: 4px;
+  }
+
+  /* ── Signal inputs ── */
+  .signal-input-group {
+    display: flex; flex-direction: column; gap: 0.6rem;
+  }
+  .signal-input-group label {
+    font-size: 0.8rem; font-weight: 600; color: var(--text-secondary);
+    text-transform: uppercase; letter-spacing: 0.08em;
+    display: flex; align-items: center; gap: 6px;
+  }
+  .signal-input-group .signal-badge {
+    display: inline-block; padding: 2px 8px; border-radius: 4px;
+    font-size: 0.7rem; font-family: 'JetBrains Mono';
+  }
+
+  input[type="range"] {
+    width: 100%; accent-color: var(--accent);
+    background: transparent; cursor: pointer;
+    height: 4px;
+  }
+
+  .range-labels {
+    display: flex; justify-content: space-between;
+    font-size: 0.7rem; font-family: 'JetBrains Mono'; color: var(--text-muted);
+    margin-top: 2px;
+  }
+
+  .value-display {
+    font-family: 'JetBrains Mono'; font-size: 1.2rem; font-weight: 500;
+    color: var(--accent); text-align: right; min-width: 60px;
+  }
+
+  .range-row { display: flex; align-items: center; gap: 1rem; }
+
+  /* ── Result Stage Card ── */
+  .result-stage {
+    background: var(--bg-1); border-radius: 16px;
+    padding: 2rem; text-align: center;
+    border: 1px solid var(--border);
+    transition: border-color 0.4s;
+  }
+
+  .stage-icon { font-size: 3.5rem; margin-bottom: 0.5rem; }
+
+  .stage-name {
+    font-size: 1.8rem; font-weight: 700; letter-spacing: -0.02em;
+    margin-bottom: 0.3rem;
+  }
+
+  .stage-confidence {
+    font-family: 'JetBrains Mono'; font-size: 1rem;
+    color: var(--text-secondary);
+  }
+
+  .stage-desc {
+    font-size: 0.85rem; color: var(--text-secondary);
+    line-height: 1.5; margin-top: 0.75rem;
+    max-width: 300px; margin-left: auto; margin-right: auto;
+  }
+
+  /* ── Signal strips ── */
+  .signal-strips { display: flex; flex-direction: column; gap: 0.75rem; }
+
+  .signal-strip {
+    display: flex; align-items: center; gap: 1rem;
+    background: var(--bg-1); border: 1px solid var(--border);
+    border-radius: 10px; padding: 0.75rem 1rem;
+  }
+
+  .signal-name {
+    font-size: 0.75rem; font-weight: 600; font-family: 'JetBrains Mono';
+    text-transform: uppercase; min-width: 40px;
+    color: var(--text-secondary);
+  }
+
+  .signal-pred {
+    font-weight: 600; font-size: 0.85rem; min-width: 80px;
+  }
+
+  .conf-bar-bg {
+    flex: 1; height: 6px; background: var(--bg-2);
+    border-radius: 3px; overflow: hidden;
+  }
+
+  .conf-bar-fill {
+    height: 100%; border-radius: 3px;
+    background: linear-gradient(90deg, var(--accent), var(--rem));
+    transition: width 0.6s cubic-bezier(0.34,1.56,0.64,1);
+  }
+
+  .conf-pct {
+    font-family: 'JetBrains Mono'; font-size: 0.8rem;
+    color: var(--text-secondary); min-width: 45px; text-align: right;
+  }
+
+  /* ── Rule badge ── */
+  .rule-badge {
+    display: inline-flex; align-items: center; gap: 6px;
+    background: rgba(99,125,255,0.1); border: 1px solid var(--border-bright);
+    border-radius: 8px; padding: 6px 12px;
+    font-size: 0.78rem; font-family: 'JetBrains Mono'; color: var(--accent);
+    margin-top: 0.75rem; word-break: break-word;
+  }
+
+  /* ── Hypnogram canvas ── */
+  .chart-container {
+    position: relative; height: 200px;
+    background: var(--bg-1); border-radius: 12px;
+    border: 1px solid var(--border);
+    padding: 1rem;
+    overflow: hidden;
+  }
+
+  /* ── Table ── */
+  .table-wrapper {
+    overflow-x: auto;
+    border-radius: 12px;
+    border: 1px solid var(--border);
+    max-height: 420px; overflow-y: auto;
+  }
+
+  table {
+    width: 100%; border-collapse: collapse;
+    font-size: 0.8rem;
+  }
+
+  thead th {
+    background: var(--bg-2); padding: 10px 14px;
+    text-align: left; font-size: 0.7rem; font-weight: 600;
+    text-transform: uppercase; letter-spacing: 0.08em;
+    color: var(--text-secondary); white-space: nowrap;
+    position: sticky; top: 0;
+  }
+
+  tbody tr {
+    border-top: 1px solid rgba(99,125,255,0.07);
+    transition: background 0.15s;
+  }
+  tbody tr:hover { background: rgba(99,125,255,0.05); }
+
+  tbody td { padding: 9px 14px; color: var(--text-secondary); }
+  tbody td:first-child { color: var(--text-primary); font-family: 'JetBrains Mono'; }
+
+  .stage-chip {
+    display: inline-flex; align-items: center; gap: 4px;
+    padding: 2px 10px; border-radius: 20px;
+    font-size: 0.72rem; font-weight: 600; font-family: 'JetBrains Mono';
+    border: 1px solid;
+  }
+
+  .conflict-icon { color: var(--n1); font-size: 0.9rem; }
+
+  /* ── Donut chart wrapper ── */
+  .donut-wrap {
+    display: flex; align-items: center; gap: 1.5rem; flex-wrap: wrap;
+  }
+  .donut-wrap canvas { max-width: 160px; }
+
+  .donut-legend { display: flex; flex-direction: column; gap: 6px; }
+  .donut-legend-item { display: flex; align-items: center; gap: 8px; font-size: 0.82rem; }
+  .donut-legend-dot { width: 10px; height: 10px; border-radius: 50%; flex-shrink: 0; }
+  .donut-legend-pct { font-family: 'JetBrains Mono'; color: var(--text-secondary); margin-left: auto; }
+
+  /* ── Loading ── */
+  .loading-overlay {
+    display: none;
+    position: fixed; inset: 0; z-index: 200;
+    background: rgba(5,8,20,0.85); backdrop-filter: blur(6px);
+    flex-direction: column; align-items: center; justify-content: center; gap: 1.5rem;
+  }
+  .loading-overlay.active { display: flex; }
+
+  .spinner {
+    width: 52px; height: 52px;
+    border: 3px solid var(--border);
+    border-top-color: var(--accent);
+    border-radius: 50%;
+    animation: spin 0.8s linear infinite;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  .loading-text { color: var(--text-secondary); font-family: 'JetBrains Mono'; font-size: 0.9rem; }
+
+  /* ── Notification ── */
+  .notification {
+    position: fixed; bottom: 1.5rem; right: 1.5rem; z-index: 300;
+    background: var(--bg-2); border: 1px solid var(--border);
+    border-radius: 12px; padding: 1rem 1.25rem;
+    font-size: 0.85rem; max-width: 360px;
+    transform: translateY(20px); opacity: 0;
+    transition: all 0.3s; pointer-events: none;
+  }
+  .notification.show { transform: translateY(0); opacity: 1; pointer-events: auto; }
+  .notification.error { border-color: rgba(239,68,68,0.4); }
+  .notification.success { border-color: rgba(34,197,94,0.4); }
+
+  /* ── Channel tags ── */
+  .channel-tag {
+    display: inline-flex; align-items: center; gap: 4px;
+    background: rgba(99,125,255,0.1); border: 1px solid var(--border);
+    padding: 2px 8px; border-radius: 4px;
+    font-size: 0.7rem; font-family: 'JetBrains Mono'; color: var(--accent);
+    margin: 2px;
+  }
+
+  /* ── EEG feature bars ── */
+  .feat-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 0.5rem; }
+  .feat-item { display: flex; flex-direction: column; gap: 3px; }
+  .feat-name  { font-size: 0.68rem; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.06em; }
+  .feat-bar-bg { height: 4px; background: var(--bg-2); border-radius: 2px; overflow: hidden; }
+  .feat-bar-fill { height: 100%; border-radius: 2px; background: var(--accent); transition: width 0.6s ease; }
+  .feat-value { font-size: 0.7rem; font-family: 'JetBrains Mono'; color: var(--text-secondary); }
+
+  /* ── Accuracy badge ── */
+  .acc-badge {
+    display: inline-flex; align-items: center; gap: 6px;
+    background: rgba(34,197,94,0.1); border: 1px solid rgba(34,197,94,0.3);
+    padding: 4px 12px; border-radius: 20px;
+    font-family: 'JetBrains Mono'; font-size: 0.85rem; color: var(--green);
+  }
+
+  /* ── Info box ── */
+  .info-box {
+    background: rgba(99,125,255,0.07); border: 1px solid var(--border);
+    border-radius: 10px; padding: 1rem;
+    font-size: 0.82rem; color: var(--text-secondary); line-height: 1.6;
+  }
+
+  .section-title {
+    font-size: 1rem; font-weight: 600; margin-bottom: 1rem;
+    display: flex; align-items: center; gap: 8px;
+  }
+
+  hr.divider { border: none; border-top: 1px solid var(--border); margin: 1.5rem 0; }
+
+  /* ── Scrollbar ── */
+  ::-webkit-scrollbar { width: 6px; height: 6px; }
+  ::-webkit-scrollbar-track { background: var(--bg-1); }
+  ::-webkit-scrollbar-thumb { background: var(--bg-3); border-radius: 3px; }
+
+  /* ── Responsive ── */
+  @media (max-width: 600px) {
+    .container { padding: 1rem; }
+    .hero h1 { font-size: 1.8rem; }
+    .grid-2, .grid-3, .grid-4 { grid-template-columns: 1fr; }
+  }
+
+  /* Stage Colors */
+  .s0 { color: var(--wake); border-color: rgba(239,68,68,0.35); background: rgba(239,68,68,0.1); }
+  .s1 { color: var(--n1);   border-color: rgba(249,115,22,0.35); background: rgba(249,115,22,0.1); }
+  .s2 { color: var(--n2);   border-color: rgba(234,179,8,0.35);  background: rgba(234,179,8,0.1); }
+  .s3 { color: var(--n3);   border-color: rgba(59,130,246,0.35); background: rgba(59,130,246,0.1); }
+  .s4 { color: var(--rem);  border-color: rgba(168,85,247,0.35); background: rgba(168,85,247,0.1); }
+</style>
+</head>
+<body>
+
+<!-- Loading Overlay -->
+<div class="loading-overlay" id="loadingOverlay">
+  <div class="spinner"></div>
+  <div class="loading-text" id="loadingText">Analyzing biosignals...</div>
+</div>
+
+<!-- Notification -->
+<div class="notification" id="notification"></div>
+
+<!-- Header -->
+<header>
+  <div class="logo">
+    <div class="logo-icon">🧠</div>
+    Sleep<span>Sense</span> AI
+  </div>
+  <div style="display:flex;gap:0.75rem;align-items:center">
+    <div class="status-badge">
+      <div class="status-dot" id="statusDot"></div>
+      <span id="statusText">Checking models...</span>
+    </div>
+  </div>
+</header>
+
+<!-- Main -->
+<div class="container">
+
+  <!-- Hero -->
+  <div class="hero">
+    <div class="hero-badge">✦ Multimodal Biosignal Analysis</div>
+    <h1>Sleep Stage Classification<br>with PCRE Engine</h1>
+    <p>Upload polysomnography recordings to classify sleep stages using EEG, EOG &amp; EMG signals with deep learning and physiological conflict resolution.</p>
+
+    <!-- Stage Legend -->
+    <div class="stage-legend">
+      <div class="stage-pill"><div class="stage-dot" style="background:var(--wake)"></div>Wake (W)</div>
+      <div class="stage-pill"><div class="stage-dot" style="background:var(--n1)"></div>N1 Light Sleep</div>
+      <div class="stage-pill"><div class="stage-dot" style="background:var(--n2)"></div>N2 Light Sleep</div>
+      <div class="stage-pill"><div class="stage-dot" style="background:var(--n3)"></div>N3 Deep Sleep</div>
+      <div class="stage-pill"><div class="stage-dot" style="background:var(--rem)"></div>REM Sleep</div>
+    </div>
+  </div>
+
+  <!-- Tabs -->
+  <div class="tabs">
+    <button class="tab-btn active" onclick="switchTab('csv')">📂 CSV Analysis</button>
+    <button class="tab-btn" onclick="switchTab('manual')">🔬 Single Epoch</button>
+    <button class="tab-btn" onclick="switchTab('about')">📖 About</button>
+  </div>
+
+  <!-- ══ CSV PANEL ══════════════════════════════════════════════════════ -->
+  <div class="panel active" id="panel-csv">
+
+    <!-- Upload -->
+    <div class="card" style="margin-bottom:1.5rem">
+      <div class="card-title">📂 Upload Sleep Recording (CSV)</div>
+      <div class="upload-zone" id="uploadZone" onclick="document.getElementById('fileInput').click()">
+        <input type="file" id="fileInput" accept=".csv" onchange="handleFileSelect(event)">
+        <div class="upload-icon">📊</div>
+        <h3>Drop CSV file here or click to browse</h3>
+        <p>Requires columns: EEG Fpz-Cz, EOG horizontal, EMG submental, sleep_stage</p>
+        <p style="margin-top:0.5rem;font-size:0.75rem;color:var(--text-muted)">Max 200 epochs will be analyzed for performance</p>
+      </div>
+      <div id="fileInfo" style="margin-top:1rem;display:none">
+        <div style="display:flex;align-items:center;gap:0.75rem">
+          <div style="font-size:1.5rem">📄</div>
+          <div>
+            <div id="fileName" style="font-weight:600"></div>
+            <div id="fileDetails" style="font-size:0.8rem;color:var(--text-secondary)"></div>
+          </div>
+          <button class="btn btn-primary" style="margin-left:auto" onclick="runAnalysis()">
+            ▶ Analyze
+          </button>
+        </div>
+        <div id="channelTags" style="margin-top:0.75rem"></div>
+      </div>
+    </div>
+
+    <!-- Results (initially hidden) -->
+    <div id="csvResults" style="display:none">
+
+      <!-- Summary row -->
+      <div class="grid-4" style="margin-bottom:1.5rem">
+        <div class="card metric">
+          <div class="metric-value" id="m-epochs">—</div>
+          <div class="metric-label">Total Epochs</div>
+        </div>
+        <div class="card metric">
+          <div class="metric-value" id="m-accuracy" style="color:var(--green)">—</div>
+          <div class="metric-label">Accuracy</div>
+        </div>
+        <div class="card metric">
+          <div class="metric-value" id="m-conflict" style="color:var(--n1)">—</div>
+          <div class="metric-label">Conflict Rate</div>
+        </div>
+        <div class="card metric">
+          <div class="metric-value" id="m-dominant" style="color:var(--accent)">—</div>
+          <div class="metric-label">Dominant Stage</div>
+        </div>
+      </div>
+
+      <!-- Hypnogram + Donut -->
+      <div class="grid-2" style="margin-bottom:1.5rem">
+        <div class="card">
+          <div class="card-title">📈 Hypnogram</div>
+          <div class="chart-container">
+            <canvas id="hypnogramChart"></canvas>
+          </div>
+        </div>
+        <div class="card">
+          <div class="card-title">🥧 Stage Distribution</div>
+          <div class="donut-wrap" style="margin-top:0.5rem">
+            <canvas id="donutChart" width="160" height="160"></canvas>
+            <div class="donut-legend" id="donutLegend"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Epoch Table -->
+      <div class="card">
+        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:1rem">
+          <div class="card-title">📋 Epoch-by-Epoch Results</div>
+          <div id="accBadgeContainer"></div>
+        </div>
+        <div class="table-wrapper">
+          <table>
+            <thead>
+              <tr>
+                <th>Epoch</th>
+                <th>Time</th>
+                <th>Final Stage</th>
+                <th>Confidence</th>
+                <th>EEG</th>
+                <th>EOG</th>
+                <th>EMG</th>
+                <th>Rule Applied</th>
+                <th>Conflict</th>
+                <th>True Stage</th>
+              </tr>
+            </thead>
+            <tbody id="epochTableBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ══ MANUAL PANEL ═══════════════════════════════════════════════════ -->
+  <div class="panel" id="panel-manual">
+    <div class="grid-2">
+
+      <!-- Left: controls -->
+      <div style="display:flex;flex-direction:column;gap:1.5rem">
+        <div class="card">
+          <div class="card-title">🧪 Signal Value Inputs</div>
+          <p style="font-size:0.82rem;color:var(--text-secondary);margin-bottom:1.25rem">
+            Adjust representative amplitude values for each biosignal channel. The model synthesizes a 30-second epoch from these values.
+          </p>
+
+          <div class="signal-input-group">
+            <label>
+              <div class="stage-dot" style="background:var(--n3)"></div>
+              EEG (Electroencephalography) <span class="signal-badge" style="background:rgba(59,130,246,0.1);color:var(--n3)">µV</span>
+            </label>
+            <div class="range-row">
+              <input type="range" id="eegRange" min="-5" max="5" step="0.1" value="0.4" oninput="updateRangeVal('eeg', this.value)">
+              <div class="value-display" id="eeg-val">0.4</div>
+            </div>
+            <div class="range-labels"><span>-5 µV</span><span>Wake ←→ Sleep</span><span>+5 µV</span></div>
+          </div>
+
+          <hr class="divider">
+
+          <div class="signal-input-group">
+            <label>
+              <div class="stage-dot" style="background:var(--rem)"></div>
+              EOG (Electro-oculography) <span class="signal-badge" style="background:rgba(168,85,247,0.1);color:var(--rem)">µV</span>
+            </label>
+            <div class="range-row">
+              <input type="range" id="eogRange" min="-10" max="10" step="0.1" value="-0.3" oninput="updateRangeVal('eog', this.value)">
+              <div class="value-display" id="eog-val">-0.3</div>
+            </div>
+            <div class="range-labels"><span>-10</span><span>Eye movements</span><span>+10</span></div>
+          </div>
+
+          <hr class="divider">
+
+          <div class="signal-input-group">
+            <label>
+              <div class="stage-dot" style="background:var(--wake)"></div>
+              EMG (Electromyography) <span class="signal-badge" style="background:rgba(239,68,68,0.1);color:var(--wake)">µV</span>
+            </label>
+            <div class="range-row">
+              <input type="range" id="emgRange" min="0" max="30" step="0.1" value="3.5" oninput="updateRangeVal('emg', this.value)">
+              <div class="value-display" id="emg-val">3.5</div>
+            </div>
+            <div class="range-labels"><span>0 (Atonia)</span><span>Muscle tone</span><span>30 (Wake)</span></div>
+          </div>
+
+          <hr class="divider">
+
+          <div style="display:flex;gap:0.75rem;flex-wrap:wrap">
+            <button class="btn btn-primary" onclick="runSingleAnalysis()">🔍 Classify Epoch</button>
+            <button class="btn btn-ghost" onclick="setPreset('wake')">💪 Wake Preset</button>
+            <button class="btn btn-ghost" onclick="setPreset('rem')">👁 REM Preset</button>
+            <button class="btn btn-ghost" onclick="setPreset('n3')">💤 N3 Preset</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-title">ℹ️ EEG Feature Breakdown</div>
+          <div class="feat-grid" id="eegFeatGrid">
+            <div style="color:var(--text-muted);font-size:0.8rem;grid-column:span 2">Run analysis to see features</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Right: result -->
+      <div style="display:flex;flex-direction:column;gap:1.5rem">
+        <div class="card">
+          <div class="card-title">🎯 Classification Result</div>
+          <div class="result-stage" id="singleResult">
+            <div class="stage-icon">😴</div>
+            <div class="stage-name" id="resultStageName">—</div>
+            <div class="stage-confidence" id="resultConf">Run analysis to classify</div>
+            <div class="stage-desc" id="resultDesc"></div>
+          </div>
+          <div id="ruleBadge" style="margin-top:0.75rem;display:none">
+            <div class="rule-badge">⚡ <span id="ruleBadgeText"></span></div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-title">📡 Signal-Specific Predictions</div>
+          <div class="signal-strips" id="signalStrips">
+            <div style="color:var(--text-muted);font-size:0.82rem">Run analysis to see individual signal predictions</div>
+          </div>
+          <div style="margin-top:1rem">
+            <canvas id="radarChart" height="200"></canvas>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ══ ABOUT PANEL ════════════════════════════════════════════════════ -->
+  <div class="panel" id="panel-about">
+    <div class="grid-2">
+      <div style="display:flex;flex-direction:column;gap:1.5rem">
+
+        <div class="card">
+          <div class="card-title">🧠 System Architecture</div>
+          <div class="info-box">
+            <strong style="color:var(--text-primary)">PCRE — Physiological Conflict Resolution Engine</strong><br><br>
+            Three independent MLP classifiers are trained on different biosignal modalities. When classifiers disagree, PCRE applies 5 physiological dominance rules to determine the most likely sleep stage.
+          </div>
+          <div style="margin-top:1.25rem;display:flex;flex-direction:column;gap:0.6rem">
+            <div style="display:flex;align-items:center;gap:10px;padding:0.6rem;background:var(--bg-1);border-radius:8px;border:1px solid var(--border)">
+              <div style="font-size:1.2rem">🧠</div>
+              <div>
+                <div style="font-size:0.85rem;font-weight:600">EEG Classifier</div>
+                <div style="font-size:0.75rem;color:var(--text-secondary)">MLP [512→256→128→64] — Frequency bands, spectral entropy</div>
+              </div>
+            </div>
+            <div style="display:flex;align-items:center;gap:10px;padding:0.6rem;background:var(--bg-1);border-radius:8px;border:1px solid var(--border)">
+              <div style="font-size:1.2rem">👁</div>
+              <div>
+                <div style="font-size:0.85rem;font-weight:600">EOG Classifier</div>
+                <div style="font-size:0.75rem;color:var(--text-secondary)">MLP [256→128→64] — Eye movements, velocity, phase</div>
+              </div>
+            </div>
+            <div style="display:flex;align-items:center;gap:10px;padding:0.6rem;background:var(--bg-1);border-radius:8px;border:1px solid var(--border)">
+              <div style="font-size:1.2rem">💪</div>
+              <div>
+                <div style="font-size:0.85rem;font-weight:600">EMG Classifier</div>
+                <div style="font-size:0.75rem;color:var(--text-secondary)">MLP [256→128→64] — RMS, atonia detection, muscle tone</div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-title">⚡ PCRE Rules</div>
+          <div style="display:flex;flex-direction:column;gap:0.5rem">
+            <div style="padding:0.75rem;background:var(--bg-1);border-radius:8px;border:1px solid var(--border);font-size:0.82rem">
+              <strong style="color:var(--rem)">Rule 1: REM Detection</strong><br>
+              <span style="color:var(--text-secondary)">EEG theta + EOG bursts + EMG atonia → REM confirmed (90% conf)</span>
+            </div>
+            <div style="padding:0.75rem;background:var(--bg-1);border-radius:8px;border:1px solid var(--border);font-size:0.82rem">
+              <strong style="color:var(--n3)">Rule 2: Deep Sleep Priority</strong><br>
+              <span style="color:var(--text-secondary)">High delta EEG power (>40%) → N3 override (88% conf)</span>
+            </div>
+            <div style="padding:0.75rem;background:var(--bg-1);border-radius:8px;border:1px solid var(--border);font-size:0.82rem">
+              <strong style="color:var(--wake)">Rule 3: Wake Override</strong><br>
+              <span style="color:var(--text-secondary)">High EMG RMS (>25µV) or high-tone flag → Wake override (85% conf)</span>
+            </div>
+            <div style="padding:0.75rem;background:var(--bg-1);border-radius:8px;border:1px solid var(--border);font-size:0.82rem">
+              <strong style="color:var(--accent)">Rule 4: Brain-Eye Consensus</strong><br>
+              <span style="color:var(--text-secondary)">EEG agrees with EOG (>70% conf average) → overrides EMG</span>
+            </div>
+            <div style="padding:0.75rem;background:var(--bg-1);border-radius:8px;border:1px solid var(--border);font-size:0.82rem">
+              <strong style="color:var(--n2)">Rule 5: Reliability Weighting</strong><br>
+              <span style="color:var(--text-secondary)">Weighted vote combining SQI × confidence per signal</span>
+            </div>
+          </div>
+        </div>
+
+      </div>
+
+      <div style="display:flex;flex-direction:column;gap:1.5rem">
+        <div class="card">
+          <div class="card-title">💤 Sleep Stage Reference</div>
+          <div style="display:flex;flex-direction:column;gap:0.75rem">
+            <div style="padding:0.75rem;border-radius:10px;border-left:3px solid var(--wake);background:rgba(239,68,68,0.05)">
+              <div style="font-weight:600;color:var(--wake);margin-bottom:3px">Wake (W)</div>
+              <div style="font-size:0.8rem;color:var(--text-secondary)">Alpha/beta EEG dominant, high EMG tone, voluntary eye movements. Fully conscious state.</div>
+            </div>
+            <div style="padding:0.75rem;border-radius:10px;border-left:3px solid var(--n1);background:rgba(249,115,22,0.05)">
+              <div style="font-weight:600;color:var(--n1);margin-bottom:3px">N1 — Light Sleep</div>
+              <div style="font-size:0.8rem;color:var(--text-secondary)">Sleep onset with theta waves (4-8Hz), slow rolling eye movements. Easily awakened.</div>
+            </div>
+            <div style="padding:0.75rem;border-radius:10px;border-left:3px solid var(--n2);background:rgba(234,179,8,0.05)">
+              <div style="font-weight:600;color:var(--n2);margin-bottom:3px">N2 — Light Sleep</div>
+              <div style="font-size:0.8rem;color:var(--text-secondary)">Sleep spindles (11-16Hz) and K-complexes. Body temperature drops. ≈50% of sleep time.</div>
+            </div>
+            <div style="padding:0.75rem;border-radius:10px;border-left:3px solid var(--n3);background:rgba(59,130,246,0.05)">
+              <div style="font-weight:600;color:var(--n3);margin-bottom:3px">N3 — Deep Sleep (SWS)</div>
+              <div style="font-size:0.8rem;color:var(--text-secondary)">High-amplitude delta waves (0.5-4Hz) dominant. Most restorative stage. Hard to awaken.</div>
+            </div>
+            <div style="padding:0.75rem;border-radius:10px;border-left:3px solid var(--rem);background:rgba(168,85,247,0.05)">
+              <div style="font-weight:600;color:var(--rem);margin-bottom:3px">REM — Rapid Eye Movement</div>
+              <div style="font-size:0.8rem;color:var(--text-secondary)">Vivid dreaming, rapid eye movements, near-complete muscle atonia. Mixed-frequency EEG.</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-title">📦 Model Configuration</div>
+          <div style="font-family:'JetBrains Mono';font-size:0.78rem;color:var(--text-secondary);line-height:1.8">
+            <div>Optimizer: <span style="color:var(--accent)">Adam</span></div>
+            <div>Activation: <span style="color:var(--accent)">ReLU</span></div>
+            <div>Learning Rate: <span style="color:var(--accent)">0.001</span></div>
+            <div>L2 Regularization: <span style="color:var(--accent)">0.001</span></div>
+            <div>Max Iterations: <span style="color:var(--accent)">500</span></div>
+            <div>Early Stopping: <span style="color:var(--green)">✓ Enabled</span></div>
+            <div>Validation Split: <span style="color:var(--accent)">10%</span></div>
+            <div>Random Seed: <span style="color:var(--accent)">42</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</div><!-- /container -->
+
+<script>
+const STAGE_NAMES  = {0:'Wake (W)',1:'N1',2:'N2',3:'N3',4:'REM'};
+const STAGE_LABELS = ['W','N1','N2','N3','REM'];
+const STAGE_COLORS = {0:'#ef4444',1:'#f97316',2:'#eab308',3:'#3b82f6',4:'#a855f7'};
+const STAGE_ICONS  = {0:'👁',1:'😪',2:'😴',3:'🌊',4:'🌀'};
+
+let hypnogramChartInst = null;
+let donutChartInst     = null;
+let radarChartInst     = null;
+let currentFile        = null;
+
+// ── Init ──────────────────────────────────────────────────────────────
+window.onload = async () => {
+  checkStatus();
+  setupDragDrop();
+};
+
+async function checkStatus() {
+  try {
+    const r = await fetch('/api/status');
+    const d = await r.json();
+    const dot  = document.getElementById('statusDot');
+    const text = document.getElementById('statusText');
+    if (d.loaded) {
+      dot.className = 'status-dot online';
+      text.textContent = 'Models ready';
+    } else {
+      dot.className = 'status-dot error';
+      text.textContent = 'Model error';
+    }
+  } catch(e) {
+    document.getElementById('statusText').textContent = 'Server offline';
+  }
+}
+
+// ── Tabs ──────────────────────────────────────────────────────────────
+function switchTab(name) {
+  document.querySelectorAll('.tab-btn').forEach((b,i) => {
+    const names = ['csv','manual','about'];
+    b.classList.toggle('active', names[i]===name);
+  });
+  document.querySelectorAll('.panel').forEach(p => p.classList.remove('active'));
+  document.getElementById(`panel-${name}`).classList.add('active');
+}
+
+// ── Drag & Drop ───────────────────────────────────────────────────────
+function setupDragDrop() {
+  const zone = document.getElementById('uploadZone');
+  zone.addEventListener('dragover', e => { e.preventDefault(); zone.classList.add('dragover'); });
+  zone.addEventListener('dragleave', () => zone.classList.remove('dragover'));
+  zone.addEventListener('drop', e => {
+    e.preventDefault(); zone.classList.remove('dragover');
+    const file = e.dataTransfer.files[0];
+    if (file && file.name.endsWith('.csv')) processFileSelected(file);
+    else showNotification('Please drop a CSV file', 'error');
+  });
+}
+
+function handleFileSelect(e) {
+  const file = e.target.files[0];
+  if (file) processFileSelected(file);
+}
+
+function processFileSelected(file) {
+  currentFile = file;
+  document.getElementById('fileInfo').style.display = 'block';
+  document.getElementById('fileName').textContent = file.name;
+  document.getElementById('fileDetails').textContent = `${(file.size/1024).toFixed(1)} KB`;
+}
+
+// ── Run CSV Analysis ──────────────────────────────────────────────────
+async function runAnalysis() {
+  if (!currentFile) return showNotification('Please select a file first', 'error');
+  showLoading('Analyzing biosignals... This may take a moment');
+  try {
+    const form = new FormData();
+    form.append('file', currentFile);
+    const r = await fetch('/api/analyze_csv', { method:'POST', body:form });
+    const d = await r.json();
+    if (!r.ok || d.error) throw new Error(d.error || 'Analysis failed');
+    renderCsvResults(d);
+    document.getElementById('csvResults').style.display = 'block';
+    showNotification(`✓ Analyzed ${d.total_epochs} epochs successfully`, 'success');
+  } catch(e) {
+    showNotification(`Error: ${e.message}`, 'error');
+    console.error(e);
+  } finally {
+    hideLoading();
+  }
+}
+
+// ── Render CSV Results ────────────────────────────────────────────────
+function renderCsvResults(d) {
+  // Metrics
+  document.getElementById('m-epochs').textContent   = d.total_epochs;
+  document.getElementById('m-accuracy').textContent = d.accuracy != null ? d.accuracy+'%' : 'N/A';
+  document.getElementById('m-conflict').textContent = d.conflict_rate+'%';
+
+  // Dominant stage
+  const counts = d.stage_counts;
+  const dominant = Object.entries(counts).reduce((a,b) => b[1]>a[1] ? b : a, [0,0])[0];
+  document.getElementById('m-dominant').textContent = STAGE_LABELS[dominant];
+
+  // Accuracy badge
+  const abc = document.getElementById('accBadgeContainer');
+  if (d.accuracy != null) {
+    abc.innerHTML = `<div class="acc-badge">✓ Accuracy: ${d.accuracy}%</div>`;
+  }
+
+  // Channels
+  const ct = document.getElementById('channelTags');
+  let html = '<div style="margin-top:0.5rem;font-size:0.75rem;color:var(--text-secondary)">Detected channels: </div>';
+  ['eeg','eog','emg','resp'].forEach(s => {
+    (d.detected_channels[s]||[]).forEach(ch => {
+      html += `<span class="channel-tag">${s.toUpperCase()}: ${ch}</span>`;
+    });
+  });
+  ct.innerHTML = html;
+
+  // Hypnogram
+  renderHypnogram(d.hypnogram, d.results);
+
+  // Donut
+  renderDonut(d.stage_percentages);
+
+  // Table
+  renderTable(d.results);
+}
+
+function renderHypnogram(hypnogram, results) {
+  const ctx = document.getElementById('hypnogramChart').getContext('2d');
+  if (hypnogramChartInst) hypnogramChartInst.destroy();
+
+  const labels = results.map(r => {
+    const m = Math.floor(r.time/60);
+    return `${m}m`;
+  });
+
+  hypnogramChartInst = new Chart(ctx, {
+    type: 'line',
+    data: {
+      labels: labels,
+      datasets: [{
+        data: hypnogram.map(s => 4 - s), // Invert: wake=0 at top, n3=3 at bottom
+        borderColor: '#637dff',
+        borderWidth: 2,
+        fill: true,
+        backgroundColor: ctx => {
+          const gradient = ctx.chart.ctx.createLinearGradient(0,0,0,180);
+          gradient.addColorStop(0,'rgba(99,125,255,0.3)');
+          gradient.addColorStop(1,'rgba(99,125,255,0.02)');
+          return gradient;
+        },
+        tension: 0,
+        pointRadius: 0,
+        stepped: true,
+      }]
+    },
+    options: {
+      responsive: true, maintainAspectRatio: false,
+      animation: { duration: 800 },
+      scales: {
+        y: {
+          min: -0.5, max: 4.5,
+          ticks: {
+            color: '#8b9cc8', font: { family:'JetBrains Mono', size:10 },
+            callback: v => ['N3','N2','N1','Wake','REM'][Math.round(v)] ?? ''
+          },
+          grid: { color: 'rgba(99,125,255,0.07)' }
+        },
+        x: {
+          ticks: { color:'#8b9cc8', maxTicksLimit: 12, font:{size:9} },
+          grid: { display:false }
+        }
+      },
+      plugins: {
+        legend: { display:false },
+        tooltip: {
+          callbacks: {
+            label: ctx => `Stage: ${STAGE_NAMES[4-ctx.parsed.y]}`
+          }
+        }
+      }
+    }
+  });
+}
+
+function renderDonut(pcts) {
+  const ctx = document.getElementById('donutChart').getContext('2d');
+  if (donutChartInst) donutChartInst.destroy();
+
+  const labels = Object.keys(pcts).map(k => STAGE_NAMES[k]);
+  const vals   = Object.values(pcts);
+  const colors = Object.keys(pcts).map(k => STAGE_COLORS[k]);
+
+  donutChartInst = new Chart(ctx, {
+    type: 'doughnut',
+    data: { labels, datasets: [{ data: vals, backgroundColor: colors, borderWidth: 2, borderColor: '#050814' }] },
+    options: {
+      responsive: false, cutout: '68%',
+      animation: { duration: 800 },
+      plugins: { legend: { display:false }, tooltip: { callbacks: { label: c => `${c.label}: ${c.parsed}%` } } }
+    }
+  });
+
+  // Custom legend
+  let html = '';
+  Object.entries(pcts).forEach(([k,v]) => {
+    html += `<div class="donut-legend-item">
+      <div class="donut-legend-dot" style="background:${STAGE_COLORS[k]}"></div>
+      <span>${STAGE_NAMES[k]}</span>
+      <span class="donut-legend-pct">${v}%</span>
+    </div>`;
+  });
+  document.getElementById('donutLegend').innerHTML = html;
+}
+
+function renderTable(results) {
+  const tbody = document.getElementById('epochTableBody');
+  tbody.innerHTML = '';
+  results.forEach(r => {
+    const sc = (s) => `<span class="stage-chip s${s}">${STAGE_LABELS[s]}</span>`;
+    const row = document.createElement('tr');
+    const fmt = t => { const m=Math.floor(t/60),s=t%60; return `${m}:${String(s).padStart(2,'0')}`; };
+    row.innerHTML = `
+      <td>#${r.epoch}</td>
+      <td>${fmt(r.time)}</td>
+      <td>${sc(r.final_stage)} <span style="font-size:0.75rem;color:var(--text-muted)">${r.final_stage_name}</span></td>
+      <td><span style="font-family:'JetBrains Mono';font-size:0.8rem">${r.final_confidence}%</span></td>
+      <td>${sc(r.eeg_stage)} <span style="color:var(--text-muted);font-size:0.72rem">${r.eeg_conf}%</span></td>
+      <td>${sc(r.eog_stage)} <span style="color:var(--text-muted);font-size:0.72rem">${r.eog_conf}%</span></td>
+      <td>${sc(r.emg_stage)} <span style="color:var(--text-muted);font-size:0.72rem">${r.emg_conf}%</span></td>
+      <td style="font-size:0.72rem;color:var(--text-secondary)">${r.rule.replace('RULE ','R')}</td>
+      <td>${r.conflict ? `<span class="conflict-icon" title="${r.conflict_type}">⚡</span>` : '<span style="color:var(--text-muted)">—</span>'}</td>
+      <td>${r.true_stage!=null ? sc(r.true_stage) : '<span style="color:var(--text-muted)">—</span>'}</td>
+    `;
+    tbody.appendChild(row);
+  });
+}
+
+// ── Single Epoch Analysis ─────────────────────────────────────────────
+function updateRangeVal(name, val) {
+  document.getElementById(`${name}-val`).textContent = parseFloat(val).toFixed(1);
+}
+
+function setPreset(type) {
+  const presets = {
+    wake:  { eeg: 1.5,  eog: 5.0, emg: 25.0 },
+    rem:   { eeg: 0.3,  eog: 8.0, emg: 1.5  },
+    n3:    { eeg: -2.0, eog: 0.5, emg: 2.0  }
+  };
+  const p = presets[type];
+  ['eeg','eog','emg'].forEach(s => {
+    document.getElementById(`${s}Range`).value = p[s];
+    updateRangeVal(s, p[s]);
+  });
+}
+
+async function runSingleAnalysis() {
+  showLoading('Classifying epoch...');
+  try {
+    const payload = {
+      eeg: parseFloat(document.getElementById('eegRange').value),
+      eog: parseFloat(document.getElementById('eogRange').value),
+      emg: parseFloat(document.getElementById('emgRange').value),
+    };
+    const r = await fetch('/api/analyze_epoch', {
+      method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify(payload)
+    });
+    const d = await r.json();
+    if (!r.ok || d.error) throw new Error(d.error || 'Failed');
+    renderSingleResult(d);
+  } catch(e) {
+    showNotification(`Error: ${e.message}`, 'error');
+  } finally {
+    hideLoading();
+  }
+}
+
+function renderSingleResult(d) {
+  // Main result card
+  const rs = document.getElementById('singleResult');
+  rs.style.borderColor = STAGE_COLORS[d.final_stage];
+  rs.style.boxShadow   = `0 0 30px ${STAGE_COLORS[d.final_stage]}22`;
+  document.getElementById('resultStageName').textContent = d.final_stage_name;
+  document.getElementById('resultStageName').style.color = STAGE_COLORS[d.final_stage];
+  document.getElementById('resultConf').textContent = `Confidence: ${d.final_confidence}%`;
+  document.getElementById('resultDesc').textContent  = d.description;
+  document.querySelector('.stage-icon').textContent  = STAGE_ICONS[d.final_stage];
+
+  // Rule badge
+  document.getElementById('ruleBadge').style.display = 'block';
+  document.getElementById('ruleBadgeText').textContent = d.rule + ' — ' + d.explanation;
+
+  // Signal strips
+  const sigs = [
+    {key:'eeg', label:'EEG', color: '#3b82f6'},
+    {key:'eog', label:'EOG', color: '#a855f7'},
+    {key:'emg', label:'EMG', color: '#ef4444'},
+  ];
+  let stripsHtml = '';
+  sigs.forEach(s => {
+    const sd = d[s.key];
+    stripsHtml += `
+      <div class="signal-strip">
+        <div class="signal-name" style="color:${s.color}">${s.label}</div>
+        <div class="signal-pred"><span class="stage-chip s${sd.stage}">${STAGE_LABELS[sd.stage]}</span></div>
+        <div class="conf-bar-bg"><div class="conf-bar-fill" style="width:${sd.conf}%;background:${s.color}"></div></div>
+        <div class="conf-pct">${sd.conf}%</div>
+      </div>`;
+  });
+  document.getElementById('signalStrips').innerHTML = stripsHtml;
+
+  // EEG features
+  const feats = d.eeg.features;
+  const featKeys = ['eeg_delta_rel','eeg_theta_rel','eeg_alpha_rel','eeg_beta_rel','eeg_spindle_power','eeg_spectral_entropy'];
+  const featLabels = ['Delta','Theta','Alpha','Beta','Spindle','Entropy'];
+  let fhtml = '';
+  featKeys.forEach((k,i) => {
+    const v = feats[k] ?? 0;
+    const pct = Math.min(100, Math.round(v*100));
+    fhtml += `<div class="feat-item">
+      <div class="feat-name">${featLabels[i]}</div>
+      <div class="feat-bar-bg"><div class="feat-bar-fill" style="width:${pct}%"></div></div>
+      <div class="feat-value">${(v*100).toFixed(1)}%</div>
+    </div>`;
+  });
+  document.getElementById('eegFeatGrid').innerHTML = fhtml;
+
+  // Radar chart
+  renderRadar(d);
+}
+
+function renderRadar(d) {
+  const ctx = document.getElementById('radarChart').getContext('2d');
+  if (radarChartInst) radarChartInst.destroy();
+
+  const stages = d.classes || ['Wake','N1','N2','N3','REM'];
+  radarChartInst = new Chart(ctx, {
+    type: 'bar',
+    data: {
+      labels: stages,
+      datasets: [
+        { label:'EEG', data: d.eeg.proba, backgroundColor:'rgba(59,130,246,0.6)', borderColor:'#3b82f6', borderWidth:1 },
+        { label:'EOG', data: d.eog.proba, backgroundColor:'rgba(168,85,247,0.6)', borderColor:'#a855f7', borderWidth:1 },
+        { label:'EMG', data: d.emg.proba, backgroundColor:'rgba(239,68,68,0.6)',  borderColor:'#ef4444', borderWidth:1 },
+      ]
+    },
+    options: {
+      responsive:true, maintainAspectRatio:false,
+      scales: {
+        y: { max:100, ticks:{ color:'#8b9cc8',font:{size:9},callback:v=>v+'%' }, grid:{color:'rgba(99,125,255,0.07)'} },
+        x: { ticks:{ color:'#8b9cc8', font:{family:'JetBrains Mono',size:9} }, grid:{display:false} }
+      },
+      plugins: { legend:{ labels:{ color:'#8b9cc8', font:{size:10} } } }
+    }
+  });
+}
+
+// ── Utils ─────────────────────────────────────────────────────────────
+function showLoading(msg) {
+  document.getElementById('loadingText').textContent = msg || 'Processing...';
+  document.getElementById('loadingOverlay').classList.add('active');
+}
+function hideLoading() {
+  document.getElementById('loadingOverlay').classList.remove('active');
+}
+
+let notifTimer = null;
+function showNotification(msg, type='success') {
+  const n = document.getElementById('notification');
+  n.textContent = msg;
+  n.className = `notification ${type} show`;
+  if (notifTimer) clearTimeout(notifTimer);
+  notifTimer = setTimeout(() => n.classList.remove('show'), 4000);
+}
+</script>
+</body>
+</html>
